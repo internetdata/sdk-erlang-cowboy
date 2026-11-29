@@ -389,8 +389,8 @@ allow_bots_lets_a_verified_crawler_through_for_a_public_peer_test_() ->
     end}.
 
 %% The basics' answer carries no `company' and no `abuse': through the adapter the request still
-%% carries it, each read as a map with its required members empty, and `raw' shows the API sent
-%% neither. A condition on a member of `company' is a plan gap reported by the object's name,
+%% carries it, each a missing key, and `raw' shows the API sent neither. A condition on a member of
+%% `company' is a plan gap reported by the object's name,
 %% which refuses nobody under the default and answers a 500 under `on_missing_field => error'.
 an_answer_without_company_and_abuse_reaches_the_request_test_() ->
     {setup, fun start_apps/0, fun stop_apps/1, fun() ->
@@ -413,7 +413,7 @@ an_answer_without_company_and_abuse_reaches_the_request_test_() ->
         Req = #{peer => {{45, 83, 91, 1}, 40000}, headers => #{}},
         {ok, Enriched, _Env} = internetdata_cowboy:execute(Req, #{internetdata => Configured}),
         #{blocked := false, result := Result} = internetdata_cowboy:lookup(Enriched),
-        ?assertMatch(#{company := #{name := <<>>, domain := <<>>}, abuse := #{email := <<>>}}, Result),
+        ?assertEqual([error, error], [maps:find(Member, Result) || Member <- [company, abuse]]),
         Raw = maps:get(raw, Result),
         ?assertEqual([], [K || K <- [<<"company">>, <<"abuse">>], maps:is_key(K, Raw)]),
         internetdata_middleware:close(maps:get(core, Configured)),
@@ -423,6 +423,39 @@ an_answer_without_company_and_abuse_reaches_the_request_test_() ->
                        on_missing_field => error, on_warn => fun(_) -> ok end}),
         ?assertMatch({500, _}, raw(Strict, "/", [])),
         stop(Strict),
+        stop(Api)
+    end}.
+
+%% A capped answer is a failed lookup, through the adapter: the request is let through with the lookup's
+%% `quota_exceeded' error and no result, or refused under `fail_closed', and the failure is logged at
+%% error level, naming it, once however many requests fail open.
+a_capped_lookup_fails_open_with_nothing_attached_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        #{<<"body">> := Body, <<"expect">> := Expect} = corpus(<<"capped">>),
+        ?assertEqual(false, maps:get(<<"attached">>, Expect)),
+        Api = api(Body, 200),
+        Errors = collector(),
+        App = app(#{base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+                    block_condition => #{is_vpn => true}, on_error => sink(Errors)}),
+
+        Passed = [get(App, "/", []) || _ <- lists:seq(1, 5)],
+
+        [begin
+             ?assertEqual(200, Status),
+             ?assertEqual(true, maps:get(<<"attached">>, Seen)),
+             ?assertEqual(<<"quota_exceeded">>, maps:get(<<"error">>, Seen)),
+             ?assertEqual(null, maps:get(<<"is_vpn">>, Seen)),
+             ?assertEqual(null, maps:get(<<"country">>, Seen))
+         end || {Status, Seen} <- Passed],
+        ?assertMatch([_], seen(Errors)),
+        ?assertNotEqual(nomatch, binary:match(hd(seen(Errors)), <<"quota_exceeded">>)),
+        stop(App),
+
+        Closed = app(#{base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+                       block_condition => #{is_vpn => true}, fail_closed => true,
+                       on_error => fun(_) -> ok end}),
+        ?assertMatch({403, _}, raw(Closed, "/", [])),
+        stop(Closed),
         stop(Api)
     end}.
 
