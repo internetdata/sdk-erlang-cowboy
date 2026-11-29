@@ -105,7 +105,7 @@ a_blocked_request_never_reaches_the_handler_test_() ->
 
 %% A condition on `is_bot' reaches the core through the adapter, and the flag is
 %% attached under its atom: the corpus's verified crawler, served for its public
-%% address, is refused, and an address no bot uses gets through on Unlimited's answer,
+%% address, is refused, and an address no bot uses gets through on the basics' answer,
 %% which carries no `is_bot', so it reads absent rather than false.
 a_condition_on_is_bot_refuses_a_bot_and_lets_anyone_else_through_test_() ->
     {setup, fun start_apps/0, fun stop_apps/1, fun() ->
@@ -388,6 +388,44 @@ allow_bots_lets_a_verified_crawler_through_for_a_public_peer_test_() ->
         stop(Api)
     end}.
 
+%% The basics' answer carries no `company' and no `abuse': through the adapter the request still
+%% carries it, each read as a map with its required members empty, and `raw' shows the API sent
+%% neither. A condition on a member of `company' is a plan gap reported by the object's name,
+%% which refuses nobody under the default and answers a 500 under `on_missing_field => error'.
+an_answer_without_company_and_abuse_reaches_the_request_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{}),
+        Warnings = collector(),
+        App = app(#{base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+                    block_condition => #{company => #{type => <<"hosting">>}}, on_warn => sink(Warnings)}),
+        {200, Body} = get(App, "/", []),
+        ?assertEqual(true, maps:get(<<"attached">>, Body)),
+        ?assertEqual(null, maps:get(<<"error">>, Body)),
+        [Reported] = [W || W <- seen(Warnings), binary:match(W, <<"does not include">>) =/= nomatch],
+        ?assertNotEqual(nomatch, binary:match(Reported, <<"company">>)),
+        ?assertEqual(nomatch, binary:match(Reported, <<"company.type">>)),
+        stop(App),
+
+        {ok, Configured} = internetdata_cowboy:core(#{
+            base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+            block_condition => #{abuse => #{phone => <<"+1">>}}, on_warn => fun(_) -> ok end
+        }),
+        Req = #{peer => {{45, 83, 91, 1}, 40000}, headers => #{}},
+        {ok, Enriched, _Env} = internetdata_cowboy:execute(Req, #{internetdata => Configured}),
+        #{blocked := false, result := Result} = internetdata_cowboy:lookup(Enriched),
+        ?assertMatch(#{company := #{name := <<>>, domain := <<>>}, abuse := #{email := <<>>}}, Result),
+        Raw = maps:get(raw, Result),
+        ?assertEqual([], [K || K <- [<<"company">>, <<"abuse">>], maps:is_key(K, Raw)]),
+        internetdata_middleware:close(maps:get(core, Configured)),
+
+        Strict = app(#{base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+                       block_condition => #{company => #{type => <<"hosting">>}},
+                       on_missing_field => error, on_warn => fun(_) -> ok end}),
+        ?assertMatch({500, _}, raw(Strict, "/", [])),
+        stop(Strict),
+        stop(Api)
+    end}.
+
 %% A visitor inventing an agent a request spends at most four lookups, through the
 %% adapter: from a PUBLIC peer with five crawler agents and a stub answering
 %% `verified' to any agent, four reach the API, the fifth arrives bare and is
@@ -451,7 +489,7 @@ init(Req, {Kind, Asked} = State) when Kind =:= verdicts; Kind =:= verified_any -
         _ -> #{<<"user_agent">> => #{<<"agent">> => <<"Bingbot">>, <<"kind">> => <<"bot">>,
                                      <<"verdict">> => <<"spoofed">>}}
     end,
-    Answer = json:encode(maps:merge(unlimited(), Verdict#{<<"ip">> => Address, <<"is_vpn">> => true})),
+    Answer = json:encode(maps:merge(basics(), Verdict#{<<"ip">> => Address, <<"is_vpn">> => true})),
     {ok, cowboy_req:reply(200, #{<<"content-type">> => <<"application/json">>}, Answer, Req), State};
 init(Req, {api, Body, Status, Asked} = State) ->
     Address = iolist_to_binary(lists:join($/, cowboy_req:path_info(Req))),
@@ -544,9 +582,9 @@ read_all(Socket, Acc) ->
 %% A stand-in API, served by Cowboy on a random port, that answers every lookup
 %% from one body and records what it was asked about - so "never touched the
 %% network" is asserted rather than assumed. A served answer carries every member
-%% the spec requires, so a test's own members go over Unlimited's answer.
+%% the spec requires, so a test's own members go over the basics' answer.
 api(Members) ->
-    api(maps:merge(unlimited(), Members), 200).
+    api(maps:merge(basics(), Members), 200).
 
 api(Body, Status) ->
     Asked = collector(),
@@ -581,9 +619,10 @@ asked({_Name, _Port, Collector}) ->
 authorizations({_Name, _Port, Collector}) ->
     [A || {authorization, A} <- seen(Collector)].
 
-%% The corpus's Unlimited answer, Unlimited's members with nothing flagged.
-unlimited() ->
-    lookup_body(<<"unlimited-answer">>).
+%% The corpus's free answer, with no key: the basics with nothing flagged, and neither
+%% `company' nor `abuse'.
+basics() ->
+    lookup_body(<<"free-answer">>).
 
 %% The body of the corpus's lookup case of that name.
 lookup_body(Name) ->
@@ -592,7 +631,7 @@ lookup_body(Name) ->
     Body.
 
 located(Country) ->
-    #{<<"location">> := Location} = unlimited(),
+    #{<<"location">> := Location} = basics(),
     #{<<"location">> => Location#{<<"country">> => Country}}.
 
 stop({Name, _Port}) -> ok = cowboy:stop_listener(Name);

@@ -24,7 +24,7 @@ In a release, also name both in your `.app.src`, or the release boots without th
 
 Requires OTP 27 or newer, and Cowboy 2.21 or newer.
 
-Without an API key a lookup is on Unlimited, the free plan: the country, the network and the company behind the address, Tor, relay and anycast, with no daily or monthly cap. Every lookup your app makes comes from your server's one address, though, so a busy site will see bursts refused. A paid plan answers every field, VPN, the proxy flags, hosting, CDN and the city among them; create a key in the [console](https://app.internetdata.io). A free account tries every field.
+A lookup needs no API key to try. Without one it answers the basics: the country, the network, Tor, relay and anycast; the address's company and its abuse contact are not among them. A free key answers every field on your organization's first lookups each UTC day, then the basics, and a paid plan answers every field, VPN, the proxy flags, hosting, CDN, the city, the company and the abuse contact among them; create a key in the [console](https://app.internetdata.io). Every lookup your app makes comes from your server's one address, so without a key a busy site will see bursts refused, and its lookups end for the day once that address's are used up.
 
 Build the core once, at startup, and name this module in the chain:
 
@@ -67,7 +67,7 @@ internetdata_cowboy:core(#{
 }).
 ```
 
-A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country works on every plan, and so does `is_anycast` in the second; the first, `is_satellite` and `is_bot` need a paid plan or the trial:
+A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country works on every plan, and so does `is_anycast` in the second; the first, `is_satellite` and `is_bot` need a paid plan or a free key's full answers:
 
 ```erlang
 %% the network's type
@@ -127,7 +127,7 @@ case internetdata_cowboy:lookup(Req) of
 end
 ```
 
-Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs every field (a paid plan, or the trial): when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
+Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs every field (a paid plan, or a free key's full answers): when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
 
 ## Where the client address comes from
 
@@ -200,16 +200,16 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-Unlimited, with a key or without one, leaves out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, and the paid members inside `location`, `asn`, `company` and `abuse`, such as `city`. A key your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no".
+The basics, which a lookup with no key and a free key past its organization's full answers for the day get, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city`. A key your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no".
 
-One exception, until the next major release of the `internetdata` library: `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent` are always in the result map, and read `false` where the plan does not answer them, and `type` inside `asn` reads an empty binary. A condition on one still counts as naming a member your plan does not serve, because it is judged on what the API sent.
+One exception, until the next major release of the `internetdata` library: `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent` are always in the result map, and read `false` where the plan does not answer them, and `type` inside `asn` reads an empty binary, and `company` and `abuse` read a map with their required members empty (`name` and `domain`, `email`). A condition on one still counts as naming a member your plan does not serve, because it is judged on what the API sent.
 
 ```erlang
 maps:get(is_vpn, Result, false)        % when you only want the flag
 maps:get(is_vpn, Result, undefined)    % when the difference matters
 ```
 
-A `block_condition` naming a member your plan does not serve, `location.city` on Unlimited included, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field => error` to make it an error, which this middleware answers with a `500`.
+A `block_condition` naming a member your plan does not serve, `location.city` on the basics included, or `company` where the answer has none, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field => error` to make it an error, which this middleware answers with a `500`.
 
 ## Other Libraries
 
