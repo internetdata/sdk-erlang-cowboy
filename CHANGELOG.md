@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Require internetdata 2.0.0: a capped lookup fails open and is logged ([`84b0e6b`](https://github.com/internetdata/sdk-erlang-cowboy/commit/84b0e6b0af40d7ea9ebb4f5f316158b04904556d))
+
 ## 1.1.4 - 2026-11-29
 
 ### Features
