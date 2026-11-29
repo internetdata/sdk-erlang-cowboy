@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.1.4 - 2026-11-29
+
+### Features
+
+- Require internetdata 1.25.0: a lookup answer without company or abuse is read ([`536f699`](https://github.com/internetdata/sdk-erlang-cowboy/commit/536f69992595affe024417f588a4b0872d8ef16f))
+
 ## 1.1.3 - 2026-11-28
 
 ### Features
