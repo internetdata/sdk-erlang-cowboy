@@ -13,7 +13,7 @@ Elixir's `Plug.Cowboy` runs the same middleware chain, so this works there too t
 ## Getting Started
 
 ```erlang
-{deps, [{internetdata_cowboy, "~> 1.1"}]}.
+{deps, [{internetdata_cowboy, "~> 2.0"}]}.
 ```
 
 In a release, also name both in your `.app.src`, or the release boots without them and the first request fails with `undef`:
@@ -24,7 +24,7 @@ In a release, also name both in your `.app.src`, or the release boots without th
 
 Requires OTP 27 or newer, and Cowboy 2.21 or newer.
 
-A lookup needs no API key to try. Without one it answers the basics: the country, the network, Tor, relay and anycast; the address's company and its abuse contact are not among them. A free key answers every field on your organization's first lookups each UTC day, then the basics, and a paid plan answers every field, VPN, the proxy flags, hosting, CDN, the city, the company and the abuse contact among them; create a key in the [console](https://app.internetdata.io). Every lookup your app makes comes from your server's one address, so without a key a busy site will see bursts refused, and its lookups end for the day once that address's are used up.
+A lookup needs no API key to try. Without one it answers the basics: the country, the network, Tor, relay and anycast; the address's company and its abuse contact are not among them. A free key answers every field on your organization's first lookups each UTC day, and after those a lookup fails as [below](#a-capped-lookup), and a paid plan answers every field, VPN, the proxy flags, hosting, CDN, the city, the company and the abuse contact among them; create a key in the [console](https://app.internetdata.io). Every lookup your app makes comes from your server's one address, so without a key a busy site will see bursts refused, and its lookups end for the day once that address's are used up.
 
 Build the core once, at startup, and name this module in the chain:
 
@@ -184,6 +184,22 @@ end
 
 Set `fail_closed => true` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
 
+### A capped lookup
+
+Once your organization's lookups with every field are used up (a free key's for the UTC day, a paid key's quota with overage off, or its overage cap) the API answers the basics, and a program reading them would run on without the fields it was built on. So that answer is a failed lookup here: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`, whose `result` still holds the basics, and `fail_closed => true` refuses it. The first one in a minute is logged at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), and no more than one a minute.
+
+```erlang
+case internetdata_cowboy:lookup(Req) of
+    #{error := #{kind := quota_exceeded, result := Basics}} ->
+        %% This organization's lookups with every field are used up; Basics has the basics.
+        maps:get(is_anycast, Basics);
+    #{result := Result} when is_map(Result) ->
+        maps:get(is_anycast, Result);
+    _ ->
+        unknown
+end
+```
+
 ## Cost and latency
 
 Answers are cached per core for an hour, so a returning visitor costs nothing, and private addresses never leave the process. A cache miss is one request to our API, bounded at 2500 ms by default and not retried: on a request path, failing open quickly beats holding a visitor while we try again. Both are adjustable, and so is the cache, through a client you build yourself and pass as `client`.
@@ -200,9 +216,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-The basics, which a lookup with no key and a free key past its organization's full answers for the day get, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city`. A key your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no".
-
-One exception, until the next major release of the `internetdata` library: `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent` are always in the result map, and read `false` where the plan does not answer them, and `type` inside `asn` reads an empty binary, and `company` and `abuse` read a map with their required members empty (`name` and `domain`, `email`). A condition on one still counts as naming a member your plan does not serve, because it is judged on what the API sent.
+The basics, which a lookup with no key gets, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city` and `type`. A member your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no", with no exception: no flag reads `false` there, no `type` an empty binary, and no `company` or `abuse` an empty map.
 
 ```erlang
 maps:get(is_vpn, Result, false)        % when you only want the flag
