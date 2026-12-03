@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.1 - 2026-12-03
+
+### Features
+
+- Require internetdata 2.1.0: reverse_ip, reverse_asn, reverse_ns, reverse_mx and a domain's company ([`6a2711e`](https://github.com/internetdata/sdk-erlang-cowboy/commit/6a2711e49baa7dcf19d8d7364cac1803c7323194))
+
 ## 2.0.0 - 2026-11-29
 
 ### Breaking changes
