@@ -24,7 +24,7 @@ In a release, also name both in your `.app.src`, or the release boots without th
 
 Requires OTP 27 or newer, and Cowboy 2.21 or newer.
 
-A lookup needs no API key to try. Without one it answers the basics: the country, the network, Tor, relay and anycast; the address's company and its abuse contact are not among them. A free key answers every field on your organization's first lookups each UTC day, and after those a lookup fails as [below](#a-capped-lookup), and a paid plan answers every field, VPN, the proxy flags, hosting, CDN, the city, the company and the abuse contact among them; create a key in the [console](https://app.internetdata.io). Every lookup your app makes comes from your server's one address, so without a key a busy site will see bursts refused, and its lookups end for the day once that address's are used up.
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). The Data plan answers every field, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 Build the core once, at startup, and name this module in the chain:
 
@@ -39,7 +39,7 @@ Dispatch = cowboy_router:compile([{'_', [{"/", my_handler, []}]}]),
 
 **After `cowboy_router`**, so a request no route matches gets its 404 from the router without costing a lookup, and a `skip` can read the `bindings` and `path_info` the router set; **before `cowboy_handler`**, so a blocked request never reaches one.
 
-The core owns the HTTP client and the answer cache, so build it once. One per request would mean neither ever helps. With the variable unset, `os:getenv/1` answers `false` and the core runs with no key, saying so once.
+The core owns the HTTP client and the answer cache, so build it once. One per request would mean neither ever helps. With the variable unset, `os:getenv/1` answers `false`, and the core warns once that no key is set.
 
 Your handler reads what it found:
 
@@ -67,7 +67,7 @@ internetdata_cowboy:core(#{
 }).
 ```
 
-A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country works on every plan, and so does `is_anycast` in the second; the first, `is_satellite` and `is_bot` need a paid plan or a free key's full answers:
+A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country and `is_anycast` work on a free key; `asn.type`, `is_satellite` and `is_bot` need the Data plan:
 
 ```erlang
 %% the network's type
@@ -127,7 +127,7 @@ case internetdata_cowboy:lookup(Req) of
 end
 ```
 
-Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs every field (a paid plan, or a free key's full answers): when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
+Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs every field (the Data plan): when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
 
 ## Where the client address comes from
 
@@ -184,15 +184,15 @@ end
 
 Set `fail_closed => true` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
 
-### A capped lookup
+### A spent quota
 
-Once your organization's lookups with every field are used up (a free key's for the UTC day, a paid key's quota with overage off, or its overage cap) the API answers the basics, and a program reading them would run on without the fields it was built on. So that answer is a failed lookup here: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`, whose `result` still holds the basics, and `fail_closed => true` refuses it. The first one in a minute is logged at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), and no more than one a minute.
+A key past its organization's quota is refused with a 429, which is a failed lookup here like any other: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`. It lasts until the quota resets, so it is never retried, and `fail_closed => true` refuses it. An answer whose `cap_reached` is true (none is today) is the same failed lookup, its `result` holding the answer; the first one in a minute is logged at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), and no more than one a minute.
 
 ```erlang
 case internetdata_cowboy:lookup(Req) of
-    #{error := #{kind := quota_exceeded, result := Basics}} ->
-        %% This organization's lookups with every field are used up; Basics has the basics.
-        maps:get(is_anycast, Basics);
+    #{error := #{kind := quota_exceeded}} ->
+        %% The quota is spent; a capped answer, if any, is the error's result.
+        unknown;
     #{result := Result} when is_map(Result) ->
         maps:get(is_anycast, Result);
     _ ->
@@ -216,7 +216,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-The basics, which a lookup with no key gets, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city` and `type`. A member your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no", with no exception: no flag reads `false` there, no `type` an empty binary, and no `company` or `abuse` an empty map.
+The basics, which a free key gets, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city` and `type`. A member your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no", with no exception: no flag reads `false` there, no `type` an empty binary, and no `company` or `abuse` an empty map.
 
 ```erlang
 maps:get(is_vpn, Result, false)        % when you only want the flag
