@@ -131,6 +131,34 @@ a_condition_on_is_bot_refuses_a_bot_and_lets_anyone_else_through_test_() ->
         stop(Elsewhere)
     end}.
 
+%% A condition on `is_ispproxy' reaches the core through the adapter: a served true is refused, a served
+%% false passes, and the basics' answer, which carries neither member, passes on the plan gap (the default
+%% warns once) rather than reading as false.
+a_condition_on_is_ispproxy_refuses_an_isp_proxy_and_lets_anyone_else_through_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Options = fun(Api) ->
+            #{base_url => base_url(Api), ip_selector => fun(_) -> ?PUBLIC_IP end,
+              block_condition => #{is_ispproxy => true}, on_warn => fun(_) -> ok end}
+        end,
+        Isp = api(#{<<"is_ispproxy">> => true, <<"ispproxy">> => #{<<"confidence">> => <<"medium">>}}),
+        Refusing = app(Options(Isp)),
+        ?assertMatch({403, #{<<"error">> := <<"access denied">>}}, get(Refusing, "/", [])),
+        stop(Refusing),
+        stop(Isp),
+
+        No = api(#{<<"is_ispproxy">> => false, <<"ispproxy">> => #{}}),
+        Passing = app(Options(No)),
+        ?assertMatch({200, #{<<"attached">> := true}}, get(Passing, "/", [])),
+        stop(Passing),
+        stop(No),
+
+        Free = api(#{}),
+        Gapped = app(Options(Free)),
+        ?assertMatch({200, #{<<"attached">> := true}}, get(Gapped, "/", [])),
+        stop(Gapped),
+        stop(Free)
+    end}.
+
 on_blocked_replaces_the_refusal_test_() ->
     {setup, fun start_apps/0, fun stop_apps/1, fun() ->
         Api = api(located(<<"IR">>)),
@@ -260,6 +288,27 @@ depth_counts_trusted_hops_from_the_right_test_() ->
         get(App, "/", [{"X-Forwarded-For", "45.83.91.1, 70.41.3.18, 150.172.238.178"}]),
 
         ?assertEqual([<<"150.172.238.178">>], asked(Api)),
+        stop(App),
+        stop(Api)
+    end}.
+
+%% A repeated header is one list (RFC 9110 section 5.3): a visitor's own `X-Forwarded-For' line stands in
+%% front of the proxy's, and the depth-1 selector must count the proxy's hop, never the visitor's.
+%% Cowboy joins a repeated header with `, ' (measured on 2.21.0), which `cowboy_req:header/3' hands the
+%% view, so the rightmost hop is the second line's address, a public one: a loopback or documentation
+%% address would be answered locally and the test would pass without asking.
+a_repeated_x_forwarded_for_is_one_list_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{<<"is_vpn">> => true}),
+        App = app(#{base_url => base_url(Api), ip_selector => internetdata_selectors:xff(1)}),
+
+        {200, _} = lines_get(App, [<<"X-Forwarded-For: 6.6.6.6\r\n">>, <<"X-Forwarded-For: 8.8.4.4\r\n">>]),
+        ?assertEqual([<<"8.8.4.4">>], asked(Api)),
+
+        %% A comma list on the first line and a differently cased name on the second: still one list.
+        {200, _} = lines_get(App, [<<"X-Forwarded-For: 6.6.6.6, 7.7.7.7\r\n">>,
+                                   <<"x-forwarded-for: 45.83.91.1\r\n">>]),
+        ?assertEqual([<<"8.8.4.4">>, <<"45.83.91.1">>], asked(Api)),
         stop(App),
         stop(Api)
     end}.
@@ -600,6 +649,15 @@ proxy_header(Version, Source) ->
 proxied_get({_Name, Port}, Header) ->
     {ok, Socket} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
     ok = gen_tcp:send(Socket, [Header, <<"GET / HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n">>]),
+    Reply = read_all(Socket, <<>>),
+    [<<"HTTP/1.1 ", Code:3/binary, _/binary>> = _Head, Body] = binary:split(Reply, <<"\r\n\r\n">>),
+    {binary_to_integer(Code), json:decode(Body)}.
+
+%% httpc may fold a repeated header before it writes it, so the request goes out by hand.
+lines_get({_Name, Port}, Lines) ->
+    {ok, Socket} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
+    ok = gen_tcp:send(Socket, [<<"GET / HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n">>, Lines,
+                               <<"\r\n">>]),
     Reply = read_all(Socket, <<>>),
     [<<"HTTP/1.1 ", Code:3/binary, _/binary>> = _Head, Body] = binary:split(Reply, <<"\r\n\r\n">>),
     {binary_to_integer(Code), json:decode(Body)}.
