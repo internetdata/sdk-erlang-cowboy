@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.2 - 2026-12-05
+
+### Features
+
+- Require internetdata 2.2.0: is_ispproxy and ispproxy, an ISP proxy ([`59795bc`](https://github.com/internetdata/sdk-erlang-cowboy/commit/59795bcf45c360d4a8b9f3674461ac595f2c5e12))
+
+### Fixes
+
+- Docs: a free key answers the basics on its quota ([`02ae5e2`](https://github.com/internetdata/sdk-erlang-cowboy/commit/02ae5e2b6fd471c2ce8865f72ba5f820a716fda1))
+
 ## 2.0.1 - 2026-12-03
 
 ### Features
