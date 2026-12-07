@@ -508,6 +508,37 @@ a_capped_lookup_fails_open_with_nothing_attached_test_() ->
         stop(Api)
     end}.
 
+%% A spent quota's 429 is a failed lookup the same way, through the adapter, and is logged too: the
+%% request is let through with the `quota_exceeded' error, or refused under `fail_closed', and the
+%% failure is logged once at the level the corpus names however many requests fail open.
+a_spent_quota_fails_open_with_nothing_attached_and_is_logged_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        #{<<"status">> := Status, <<"body">> := Body, <<"condition">> := Condition,
+          <<"expect">> := #{<<"log">> := Log}} = corpus(<<"quotaSpent">>),
+        Api = api(Body, Status),
+        Errors = collector(),
+        App = app(#{base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+                    block_condition => Condition, on_error => sink(Errors)}),
+
+        Passed = [get(App, "/", []) || _ <- lists:seq(1, 5)],
+
+        [begin
+             ?assertEqual(200, Code),
+             ?assertEqual(true, maps:get(<<"attached">>, Seen)),
+             ?assertEqual(<<"quota_exceeded">>, maps:get(<<"error">>, Seen)),
+             ?assertEqual(null, maps:get(<<"is_vpn">>, Seen))
+         end || {Code, Seen} <- Passed],
+        ?assertMatch([_], seen(Errors)),
+        ?assertNotEqual(nomatch, binary:match(hd(seen(Errors)), maps:get(<<"names">>, Log))),
+        stop(App),
+
+        Closed = app(#{base_url => base_url(Api), retries => 0, ip_selector => fun(_) -> ?PUBLIC_IP end,
+                       block_condition => Condition, fail_closed => true, on_error => fun(_) -> ok end}),
+        ?assertMatch({403, _}, raw(Closed, "/", [])),
+        stop(Closed),
+        stop(Api)
+    end}.
+
 %% A visitor inventing an agent a request spends at most four lookups, through the
 %% adapter: from a PUBLIC peer with five crawler agents and a stub answering
 %% `verified' to any agent, four reach the API, the fifth arrives bare and is

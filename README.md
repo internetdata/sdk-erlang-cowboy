@@ -190,7 +190,7 @@ Set `fail_closed => true` to block instead. Private addresses are answered local
 
 ### A spent quota
 
-A key past its organization's quota is refused with a 429, which is a failed lookup here like any other: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`. It lasts until the quota resets, so it is never retried, and `fail_closed => true` refuses it. An answer whose `cap_reached` is true (none is today) is the same failed lookup, its `result` holding the answer; the first one in a minute is logged at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), and no more than one a minute.
+A key past its organization's quota is refused with a 429, which is a failed lookup here like any other: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`. It lasts until the quota resets, so it is never retried, and `fail_closed => true` refuses it. The middleware logs it at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), at most once a minute per core, so a site that fails open still hears of it. An answer whose `cap_reached` is true (none is today) is the same failed lookup, its `result` holding the answer, and is logged the same way.
 
 ```erlang
 case internetdata_cowboy:lookup(Req) of
