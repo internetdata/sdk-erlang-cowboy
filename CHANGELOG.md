@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.3 - 2026-12-07
+
+### Features
+
+- Require internetdata 2.3.0: a spent quota's 429 is logged once a minute ([`f8ce8c4`](https://github.com/internetdata/sdk-erlang-cowboy/commit/f8ce8c40a340aa9f02864868af7d1e0fca4a4f46))
+
 ## 2.0.2 - 2026-12-05
 
 ### Features
