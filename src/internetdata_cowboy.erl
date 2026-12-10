@@ -50,13 +50,18 @@
 
 %% @doc Build the core, refusing a condition that constrains nothing.
 %%
+%% A key that names none of this adapter's options or the shared core's does
+%% nothing, so it is warned of once, naming the nearest option, through `on_warn'
+%% (default `logger:warning/1'), and the core still builds.
+%%
 %% Do this ONCE, at startup, and put the result in the protocol env: it owns the
 %% HTTP client and the answer cache, and one per request would mean neither ever
 %% helps.
 -spec core(options()) -> {ok, map()} | {error, term()}.
 core(Options) ->
-    Shared = maps:without([on_blocked, skip], Options),
-    case internetdata_middleware:new(Shared) of
+    %% The core is told this adapter's own names, so they are no strays to it and a
+    %% misspelling of one is named with them as the nearest.
+    case internetdata_middleware:new(Options, [on_blocked, skip]) of
         {error, _} = Error ->
             Error;
         {ok, Core} ->

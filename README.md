@@ -173,6 +173,8 @@ ip_selector => fun(View) -> (maps:get(header, View))(<<"x-real-ip">>) end
 
 If the address resolves to a private one, the middleware says so once through `on_warn`, which defaults to `logger:warning/1`. That is expected on localhost and is the signal to fix your configuration anywhere else.
 
+An option the middleware does not read is warned of the same way when the core is built, naming the nearest one (`block_conditon` for `block_condition`, `on_blocekd` for `on_blocked`). It does nothing, and the core still builds.
+
 ## When a lookup fails
 
 The request is let through, and the reason is on the lookup's `error` key. Our outage should not become yours, so a network failure, a rate limit or a rejected key all fail open.
