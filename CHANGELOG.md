@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.5 - 2026-12-10
+
+### Features
+
+- Require internetdata 2.4.0: warn of an option it does not read, naming the nearest one ([`fd39655`](https://github.com/internetdata/sdk-erlang-cowboy/commit/fd396555a670663fae9096c2ed95320a0ba18fdb))
+
 ## 2.0.4 - 2026-12-08
 
 ### Fixes
