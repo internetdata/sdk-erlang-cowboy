@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.6 - 2026-12-11
+
+### Features
+
+- Require internetdata 2.5.0: an IP ranges answer reads the domains it is listed under, and 9 more crawlers are named ([`637b210`](https://github.com/internetdata/sdk-erlang-cowboy/commit/637b21078c0aff10ac268e342a80a880ee407a70))
+
 ## 2.0.5 - 2026-12-10
 
 ### Features
