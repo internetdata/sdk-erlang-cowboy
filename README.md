@@ -39,7 +39,7 @@ Dispatch = cowboy_router:compile([{'_', [{"/", my_handler, []}]}]),
 
 **After `cowboy_router`**, so a request no route matches gets its 404 from the router without costing a lookup, and a `skip` can read the `bindings` and `path_info` the router set; **before `cowboy_handler`**, so a blocked request never reaches one.
 
-The core owns the HTTP client and the answer cache, so build it once. One per request would mean neither ever helps. With the variable unset, `os:getenv/1` answers `false`, and the core warns once that no key is set.
+The core owns the HTTP client and the answer cache, so build it once. One per request would mean neither ever helps.
 
 Your handler reads what it found:
 
