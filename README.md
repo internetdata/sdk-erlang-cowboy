@@ -24,7 +24,7 @@ In a release, also name both in your `.app.src`, or the release boots without th
 
 Requires OTP 27 or newer, and Cowboy 2.21 or newer.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). The Data plan answers every field, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 Build the core once, at startup, and name this module in the chain:
 
@@ -67,7 +67,7 @@ internetdata_cowboy:core(#{
 }).
 ```
 
-A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country and `is_anycast` work on a free key; `asn.type`, `is_satellite` and `is_bot` need the Data plan:
+A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country and `is_anycast` work on a free key; `asn.type`, `is_satellite` and `is_bot` need a paid plan that includes them:
 
 ```erlang
 %% the network's type
@@ -131,7 +131,7 @@ case internetdata_cowboy:lookup(Req) of
 end
 ```
 
-Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs every field (the Data plan): when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
+Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs a paid plan that includes it: a key on any other plan is never answered one, so when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
 
 ## Where the client address comes from
 
