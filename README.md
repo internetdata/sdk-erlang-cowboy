@@ -83,6 +83,9 @@ A condition is written in the shape of a result, keyed by the same names the API
 %% service provider registers or announces, so you can treat it apart from a datacenter proxy
 #{is_ispproxy => true}
 
+%% an address in a known place, such as an airport or a datacenter campus, a paid member
+#{place => #{category => <<"airport">>}}
+
 %% traffic from servers, not people
 [#{is_hosting => true}, #{is_cdn => true}]
 
@@ -224,7 +227,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-The basics, which a free key gets, leave out `is_vpn`, `is_hosting`, `is_cdn`, the five proxy flags (`is_ispproxy` and `ispproxy` among them), `is_bot`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city` and `type`. A member your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no", with no exception: no flag reads `false` there, no `type` an empty binary, and no `company` or `abuse` an empty map.
+The basics, which a free key gets, leave out `is_vpn`, `is_hosting`, `is_cdn`, the five proxy flags (`is_ispproxy` and `ispproxy` among them), `is_bot`, `is_place`, `is_carrier`, `is_satellite`, `is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`, the detail behind them, `company` and `abuse`, and the paid members inside `location` and `asn`, such as `city` and `type`. A member your plan does not include is ABSENT from the result map, which means "not in your plan" rather than "checked, and no", with no exception: no flag reads `false` there, no `type` an empty binary, and no `company` or `abuse` an empty map.
 
 ```erlang
 maps:get(is_vpn, Result, false)        % when you only want the flag
