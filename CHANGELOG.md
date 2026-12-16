@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.7 - 2026-12-16
+
+### Features
+
+- Require internetdata 2.6.0: IP Place's is_place and place, and the capped message ([`7700dc1`](https://github.com/internetdata/sdk-erlang-cowboy/commit/7700dc1c26aa731004c989b893f51d014a84b1d9))
+
 ## 2.0.6 - 2026-12-11
 
 ### Features
