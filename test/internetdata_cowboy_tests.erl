@@ -159,6 +159,45 @@ a_condition_on_is_ispproxy_refuses_an_isp_proxy_and_lets_anyone_else_through_tes
         stop(Free)
     end}.
 
+%% A condition on `is_place' or on `place''s category reaches the core through the adapter from a public
+%% peer: an address in a place is refused whether its answer carries a point or serves the point as null,
+%% one in no place passes, and the basics' answer, which carries neither member, passes on the plan gap
+%% (reported once), never as a false.
+a_condition_on_is_place_or_place_category_refuses_a_place_and_lets_anyone_else_through_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Place = #{<<"category">> => <<"airport">>, <<"name">> => <<"Heathrow Airport">>,
+                  <<"iata">> => <<"LHR">>, <<"latitude">> => 51.4775, <<"longitude">> => -0.46139},
+        Served = [Place, Place#{<<"latitude">> => null, <<"longitude">> => null}],
+        [begin
+             Options = fun(Api, Warned) ->
+                 #{base_url => base_url(Api), ip_selector => fun(_) -> ?PUBLIC_IP end,
+                   block_condition => Condition, on_warn => fun(Message) -> Warned ! {warned, Message} end}
+             end,
+             [begin
+                  Api = api(#{<<"is_place">> => true, <<"place">> => Wire}),
+                  Refusing = app(Options(Api, self())),
+                  ?assertMatch({403, #{<<"error">> := <<"access denied">>}}, get(Refusing, "/", [])),
+                  ?assertEqual([?PUBLIC_IP], asked(Api)),
+                  stop(Refusing),
+                  stop(Api)
+              end || Wire <- Served],
+
+             No = api(#{<<"is_place">> => false, <<"place">> => #{}}),
+             Passing = app(Options(No, self())),
+             ?assertMatch({200, #{<<"attached">> := true}}, get(Passing, "/", [])),
+             stop(Passing),
+             stop(No),
+
+             Free = api(#{}),
+             Gapped = app(Options(Free, self())),
+             ?assertMatch({200, #{<<"attached">> := true}}, get(Gapped, "/", [])),
+             ?assertMatch({200, #{<<"attached">> := true}}, get(Gapped, "/", [])),
+             stop(Gapped),
+             stop(Free),
+             ?assertMatch([_], warnings())
+         end || Condition <- [#{is_place => true}, #{place => #{category => <<"airport">>}}]]
+    end}.
+
 on_blocked_replaces_the_refusal_test_() ->
     {setup, fun start_apps/0, fun stop_apps/1, fun() ->
         Api = api(located(<<"IR">>)),
