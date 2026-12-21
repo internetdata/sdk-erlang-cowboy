@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.8 - 2026-12-21
+
+### Fixes
+
+- Require internetdata 2.6.1: a bound whose limit is no number is refused when built, and 25 more crawlers are named ([`f4c43db`](https://github.com/internetdata/sdk-erlang-cowboy/commit/f4c43dbc60c8ebb66c3ea659a22bd79e082304c1))
+
 ## 2.0.7 - 2026-12-16
 
 ### Features
