@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.9 - 2026-12-22
+
+### Fixes
+
+- Refuse a skip or an on_blocked that cannot be called when the core is built ([`e810047`](https://github.com/internetdata/sdk-erlang-cowboy/commit/e81004719d3df02e9a11910542a0954c2f837ae7))
+
 ## 2.0.8 - 2026-12-21
 
 ### Fixes
