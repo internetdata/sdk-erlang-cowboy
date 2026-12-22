@@ -48,7 +48,8 @@
 %% pass a middleware's findings down the chain.
 -define(REQ_KEY, internetdata).
 
-%% @doc Build the core, refusing a condition that constrains nothing.
+%% @doc Build the core, refusing a condition that constrains nothing, and an option
+%% that no request could use: `{error, {bad_option, Name, Value, Message}}'.
 %%
 %% A key that names none of this adapter's options or the shared core's does
 %% nothing, so it is warned of once, naming the nearest option, through `on_warn'
@@ -59,8 +60,16 @@
 %% helps.
 -spec core(options()) -> {ok, map()} | {error, term()}.
 core(Options) ->
-    %% The core is told this adapter's own names, so they are no strays to it and a
-    %% misspelling of one is named with them as the nearest.
+    case uncallable(Options) of
+        none ->
+            build(Options);
+        {Name, Value, Message} ->
+            {error, {bad_option, Name, Value, Message}}
+    end.
+
+%% The core is told this adapter's own names, so they are no strays to it and a
+%% misspelling of one is named with them as the nearest.
+build(Options) ->
     case internetdata_middleware:new(Options, [on_blocked, skip]) of
         {error, _} = Error ->
             Error;
@@ -70,6 +79,18 @@ core(Options) ->
                 on_blocked => maps:get(on_blocked, Options, fun refuse/2),
                 skip => maps:get(skip, Options, fun(_Req) -> false end)
             }}
+    end.
+
+%% A `skip' or an `on_blocked' that cannot be called raised `badfun' or `badarity' in
+%% the request that reached it, so a core built with one failed every request.
+uncallable(Options) ->
+    Wanted = [{skip, 1, <<"skip must be a fun of one argument, the request">>},
+              {on_blocked, 2, <<"on_blocked must be a fun of two arguments, the request and what was found">>}],
+    case [{Name, Value, Message} || {Name, Arity, Message} <- Wanted,
+                                    {ok, Value} <- [maps:find(Name, Options)],
+                                    not is_function(Value, Arity)] of
+        [First | _] -> First;
+        [] -> none
     end.
 
 %% @doc The Cowboy middleware callback. You do not call this yourself.
