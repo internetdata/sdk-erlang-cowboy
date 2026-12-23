@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.10 - 2026-12-23
+
+### Fixes
+
+- A chain with no core in the protocol env says so once ([`30c4203`](https://github.com/internetdata/sdk-erlang-cowboy/commit/30c4203a7c538addd8f057ba8f7fe9855f0576ad))
+- README: an address using no key has a quota of its own ([`89fcabd`](https://github.com/internetdata/sdk-erlang-cowboy/commit/89fcabddcc18382841e756005a3f79c5d597db1a))
+- A chain with no core says so once for each listener ([`8b226e4`](https://github.com/internetdata/sdk-erlang-cowboy/commit/8b226e4e10c40e54e794512de2f0a501d720d8b9))
+- Require internetdata 2.7.1: the middleware warns once of a non-public client address, whatever the address ([`04d7fc2`](https://github.com/internetdata/sdk-erlang-cowboy/commit/04d7fc218db04ea5c1326911837034e9f5aaa838))
+
 ## 2.0.9 - 2026-12-22
 
 ### Fixes
