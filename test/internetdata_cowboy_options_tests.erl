@@ -82,6 +82,21 @@ a_full_correct_option_set_warns_nothing_test() ->
     ?assertEqual([], Logged),
     close(Wrapper).
 
+%%% --------------------------------------------- named in the chain, never built
+
+%% The middleware in the chain with no core in the protocol env looks nothing up,
+%% whichever the request, so it is said once and not on every one.
+a_chain_with_no_core_says_so_once_and_lets_requests_through_test() ->
+    %% Another test's listener may have said it already on this node.
+    _ = persistent_term:erase({internetdata_cowboy, unconfigured}),
+    Handler = log_to_self(),
+    Env = #{listener => a_listener},
+    [?assertEqual({ok, #{path => Path}, Env}, internetdata_cowboy:execute(#{path => Path}, Env))
+     || Path <- [<<"/a">>, <<"/b">>, <<"/c">>]],
+    Logged = logged(),
+    ok = logger:remove_handler(Handler),
+    ?assertMatch([{warning, <<"internetdata: no `internetdata' key", _/binary>>}], Logged).
+
 %%% ------------------------------------------------------------- helpers
 
 %% What `core/1' answers and what it logged at the default `on_warn'.

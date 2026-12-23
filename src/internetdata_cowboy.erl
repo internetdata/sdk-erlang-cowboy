@@ -48,6 +48,9 @@
 %% pass a middleware's findings down the chain.
 -define(REQ_KEY, internetdata).
 
+%% Whether the missing core has been said.
+-define(UNCONFIGURED, {?MODULE, unconfigured}).
+
 %% @doc Build the core, refusing a condition that constrains nothing, and an option
 %% that no request could use: `{error, {bad_option, Name, Value, Message}}'.
 %%
@@ -101,14 +104,24 @@ execute(Req, Env) ->
         undefined ->
             %% Named in the chain but never configured. Letting the request
             %% through is the same fail-open the rest of this middleware
-            %% promises, and saying so once beats a crash per request.
-            logger:warning(
-                <<"internetdata: no `internetdata' key in the protocol env, so nothing was "
-                    "looked up; put the result of internetdata_cowboy:core/1 there">>
-            ),
+            %% promises.
+            warn_unconfigured(),
             {ok, Req, Env};
         Configured ->
             classify(Configured, Req, Env)
+    end.
+
+%% Said once a node, not once a request: it is the same mistake on each.
+warn_unconfigured() ->
+    case persistent_term:get(?UNCONFIGURED, false) of
+        true ->
+            ok;
+        false ->
+            persistent_term:put(?UNCONFIGURED, true),
+            logger:warning(
+                <<"internetdata: no `internetdata' key in the protocol env, so nothing was "
+                    "looked up; put the result of internetdata_cowboy:core/1 there">>
+            )
     end.
 
 %% @doc What the middleware found out about this visitor.
