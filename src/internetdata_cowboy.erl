@@ -48,8 +48,6 @@
 %% pass a middleware's findings down the chain.
 -define(REQ_KEY, internetdata).
 
-%% Whether the missing core has been said.
--define(UNCONFIGURED, {?MODULE, unconfigured}).
 
 %% @doc Build the core, refusing a condition that constrains nothing, and an option
 %% that no request could use: `{error, {bad_option, Name, Value, Message}}'.
@@ -105,19 +103,21 @@ execute(Req, Env) ->
             %% Named in the chain but never configured. Letting the request
             %% through is the same fail-open the rest of this middleware
             %% promises.
-            warn_unconfigured(),
+            warn_unconfigured(maps:get(ref, Req, undefined)),
             {ok, Req, Env};
         Configured ->
             classify(Configured, Req, Env)
     end.
 
-%% Said once a node, not once a request: it is the same mistake on each.
-warn_unconfigured() ->
-    case persistent_term:get(?UNCONFIGURED, false) of
+%% Said once a listener, not once a request: it is the same mistake on each. The
+%% listener's name is the application's, so no visitor adds one.
+warn_unconfigured(Listener) ->
+    Key = {?MODULE, unconfigured, Listener},
+    case persistent_term:get(Key, false) of
         true ->
             ok;
         false ->
-            persistent_term:put(?UNCONFIGURED, true),
+            persistent_term:put(Key, true),
             logger:warning(
                 <<"internetdata: no `internetdata' key in the protocol env, so nothing was "
                     "looked up; put the result of internetdata_cowboy:core/1 there">>

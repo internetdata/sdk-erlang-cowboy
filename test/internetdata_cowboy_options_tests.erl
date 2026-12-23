@@ -85,17 +85,17 @@ a_full_correct_option_set_warns_nothing_test() ->
 %%% --------------------------------------------- named in the chain, never built
 
 %% The middleware in the chain with no core in the protocol env looks nothing up,
-%% whichever the request, so it is said once and not on every one.
-a_chain_with_no_core_says_so_once_and_lets_requests_through_test() ->
-    %% Another test's listener may have said it already on this node.
-    _ = persistent_term:erase({internetdata_cowboy, unconfigured}),
+%% whichever the request, so each listener says it once and not on every one.
+a_chain_with_no_core_says_so_once_a_listener_and_lets_requests_through_test() ->
     Handler = log_to_self(),
-    Env = #{listener => a_listener},
-    [?assertEqual({ok, #{path => Path}, Env}, internetdata_cowboy:execute(#{path => Path}, Env))
-     || Path <- [<<"/a">>, <<"/b">>, <<"/c">>]],
+    Env = #{},
+    [?assertEqual({ok, Req, Env}, internetdata_cowboy:execute(Req, Env))
+     || Listener <- [make_ref(), make_ref()], Path <- [<<"/a">>, <<"/b">>, <<"/c">>],
+        Req <- [#{ref => Listener, path => Path}]],
     Logged = logged(),
     ok = logger:remove_handler(Handler),
-    ?assertMatch([{warning, <<"internetdata: no `internetdata' key", _/binary>>}], Logged).
+    ?assertMatch([{warning, <<"internetdata: no `internetdata' key", _/binary>>},
+                  {warning, <<"internetdata: no `internetdata' key", _/binary>>}], Logged).
 
 %%% ------------------------------------------------------------- helpers
 
