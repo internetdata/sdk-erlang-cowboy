@@ -369,6 +369,42 @@ a_private_client_address_is_answered_locally_and_never_blocks_test_() ->
         stop(Api)
     end}.
 
+%% A header the visitor writes can name a new private address on every request, so the
+%% warning that the address is not public comes out once, whatever the address, and with
+%% no part of a zone, which is any text. A warning of another kind still comes out after it.
+corpus_private_client_addresses_warn_once_however_many_there_are_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        #{<<"ips">> := Ips, <<"warnings">> := Want,
+          <<"zoned">> := #{<<"ip">> := Zoned, <<"names">> := Named}} = corpus(<<"bogonWarning">>),
+        Api = api(#{}),
+        Warnings = collector(),
+        Options = #{base_url => base_url(Api), ip_selector => internetdata_selectors:header(<<"x-real-ip">>),
+                    block_condition => #{is_hosting => true}, on_warn => sink(Warnings)},
+        App = app(Options),
+        Ask = fun(Server, Ip) -> lines_get(Server, [<<"x-real-ip: ">>, Ip, <<"\r\n">>]) end,
+
+        [?assertMatch({200, #{<<"ip">> := Ip, <<"is_bogon">> := true}}, Ask(App, Ip)) || Ip <- Ips],
+        ?assertEqual(Want, length(seen(Warnings))),
+        ?assertEqual([], asked(Api)),
+
+        {200, _} = Ask(App, ?PUBLIC_IP),
+        {200, _} = Ask(App, ?PUBLIC_IP),
+        ?assertEqual(Want + 1, length(seen(Warnings))),
+        ?assertNotEqual(nomatch, binary:match(lists:last(seen(Warnings)), <<"is_hosting">>)),
+        stop(App),
+
+        %% A middleware of its own, for the zoned address.
+        ZonedWarnings = collector(),
+        Other = app(Options#{on_warn => sink(ZonedWarnings)}),
+        ?assertMatch({200, #{<<"ip">> := Zoned, <<"is_bogon">> := true}}, Ask(Other, Zoned)),
+        [Warning] = seen(ZonedWarnings),
+        ?assertNotEqual(nomatch, binary:match(Warning, <<"as ", Named/binary, ", which is not a public address">>)),
+        ?assertEqual(nomatch, binary:match(Warning, <<"forged">>)),
+        ?assertEqual(nomatch, binary:match(Warning, <<27>>)),
+        stop(Other),
+        stop(Api)
+    end}.
+
 a_condition_that_constrains_nothing_is_refused_when_the_core_is_built_test() ->
     ?assertMatch({error, {constrains_nothing, _, _}},
                  internetdata_cowboy:core(#{block_condition => #{is_vpn => false}})).
