@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.11 - 2026-12-24
+
+### Features
+
+- Require internetdata 2.8.0: a refused key and a failed lookup are logged, and a long User-Agent no longer gets past a block ([`74bb147`](https://github.com/internetdata/sdk-erlang-cowboy/commit/74bb147e8fbda0423a80e4e637fb46d9abe04007))
+
+### Fixes
+
+- Answer a condition your plan cannot answer with a 500 that names nothing ([`ab141e8`](https://github.com/internetdata/sdk-erlang-cowboy/commit/ab141e84bbe246a526eddd9b92422bbb0bce02b4))
+- A core kept across a release upgrade answers the 500 without failing ([`8b7fea3`](https://github.com/internetdata/sdk-erlang-cowboy/commit/8b7fea36caf6d282a4b70c67c1b7a06a53f71e1c))
+
 ## 2.0.10 - 2026-12-23
 
 ### Fixes
