@@ -683,6 +683,21 @@ a_condition_the_plan_cannot_answer_is_a_500_that_names_nothing_test_() ->
         stop(Api)
     end}.
 
+%% A core built by 2.0.10 and kept across a release upgrade has no log of its own.
+a_core_built_before_the_500_was_logged_still_answers_it_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{}),
+        {ok, Core} = internetdata_cowboy:core(#{base_url => base_url(Api), api_key => <<"k">>,
+                                                ip_selector => fun(_) -> ?PUBLIC_IP end,
+                                                block_condition => #{is_hosting => true},
+                                                on_missing_field => error}),
+        Older = maps:without([on_error, missing_log], Core),
+        App = listen(#{dispatch => dispatch(), internetdata => Older}),
+        ?assertEqual({500, <<"{\"error\":\"internal error\"}">>}, raw(App, "/", [])),
+        stop(App),
+        stop(Api)
+    end}.
+
 that_500_is_logged_to_the_logger_when_no_on_error_is_given_test_() ->
     {setup, fun start_apps/0, fun stop_apps/1, fun() ->
         Api = api(#{}),

@@ -174,6 +174,10 @@ report_missing(#{on_error := OnError, missing_log := Logged}, Message) ->
     _ = Now - Last >= ?LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok
         andalso OnError(<<Message/binary, " Each such request is answered 500 (logged at most once a "
                           "minute).">>),
+    ok;
+%% A core built before 2.0.11 and kept across a release upgrade has neither: failing here
+%% would put the whole core into a crash report.
+report_missing(_Configured, _Message) ->
     ok.
 
 %% Cowboy has NO trusted-proxy setting, so `peer' is the socket peer and nothing
