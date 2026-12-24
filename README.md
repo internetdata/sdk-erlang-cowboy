@@ -24,7 +24,7 @@ In a release, also name both in your `.app.src`, or the release boots without th
 
 Requires OTP 27 or newer, and Cowboy 2.21 or newer.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). With no key at all, the core warns once when it is built and looks addresses up on the small quota your server's own address has, with the basic fields alone. A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy)).
 
 Build the core once, at startup, and name this module in the chain:
 
@@ -67,11 +67,11 @@ internetdata_cowboy:core(#{
 }).
 ```
 
-A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country and `is_anycast` work on a free key; `asn.type`, `is_satellite` and `is_bot` need a paid plan that includes them:
+A condition is written in the shape of a result, keyed by the same names the API uses, and only the members you name are considered, so it can refuse on anything in the answer. The country, the AS number and `is_anycast` work on a free key; `is_satellite` and `is_bot` need a paid plan that includes them:
 
 ```erlang
-%% the network's type
-#{asn => #{type => <<"hosting">>}}
+%% one network, by its AS number
+#{asn => #{asn => 64500}}
 
 %% anycast and satellite space: a list is OR
 [#{is_anycast => true}, #{is_satellite => true}]
@@ -86,17 +86,14 @@ A condition is written in the shape of a result, keyed by the same names the API
 %% an address in a known place, such as an airport or a datacenter campus, a paid member
 #{place => #{category => <<"airport">>}}
 
-%% traffic from servers, not people
-[#{is_hosting => true}, #{is_cdn => true}]
-
 %% anonymity
-[#{is_vpn => true}, #{is_tor => true}, #{is_resproxy => true}]
+[#{is_vpn => true}, #{is_tor => true}]
 
 %% one provider
 #{is_vpn => true, vpn => #{provider => <<"nordvpn">>}}
 
 %% a numeric threshold
-#{resproxy => #{hits => #{gte => 5}}}
+#{dcproxy => #{hits => #{gte => 5}}}
 ```
 
 Values are matched by equality, strings without regard to case. A list means any-of. Against a member the answer holds as a list (`web`'s rows, `pubproxy.protocols`), a value matches when any one element does, and a map must match one element whole: `#{web => #{port => 443}}`. A map of `gte`/`gt`/`lte`/`lt` bounds a number and combines into a range; every bound you give must hold. Members set to `false`, `null` or `undefined` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the core is built rather than silently blocking all your traffic.
@@ -109,6 +106,21 @@ internetdata_cowboy:core(#{api_key => os:getenv("INTERNETDATA_API_KEY"), block_c
 ```
 
 **Write strings as binaries.** An Erlang string is a list of codepoints, so `"nordvpn"` and an any-of of those numbers are the same term. A bare string is accepted anyway, but binaries have no such ambiguity and are what `json:decode/1` produces.
+
+A rule on residential proxies or hosting also refuses people on iCloud Private Relay, Apple's service for iPhone and Mac users, because their addresses are often seen as both. A condition can't make an exception, since a `false` in it is ignored, so write such a rule in your handler and let `is_relay` through first:
+
+```erlang
+decide(#{result := #{is_relay := true}}) -> allow;
+decide(#{result := #{is_resproxy := true}}) -> ask;
+decide(#{result := #{is_hosting := true}}) -> ask;
+decide(_) -> allow.
+
+init(Req, State) ->
+    case decide(internetdata_cowboy:lookup(Req)) of
+        allow -> {ok, cowboy_req:reply(200, #{}, <<"Welcome">>, Req), State};
+        ask -> {ok, cowboy_req:reply(403, #{}, <<"Please sign in">>, Req), State}
+    end.
+```
 
 Replace the refusal with `on_blocked`, which must reply:
 
@@ -124,7 +136,7 @@ Set `allow_bots => true` and the middleware sends each request's own `User-Agent
 
 ```erlang
 internetdata_cowboy:core(#{api_key => Key, allow_bots => true,
-                           block_condition => #{is_hosting => true}}).
+                           block_condition => #{is_bot => true}}).
 ```
 
 ```erlang
@@ -182,16 +194,7 @@ An option the middleware does not read is warned of the same way when the core i
 
 ## When a lookup fails
 
-The request is let through, and the reason is on the lookup's `error` key. Our outage should not become yours, so a network failure, a rate limit or a rejected key all fail open.
-
-```erlang
-case internetdata_cowboy:lookup(Req) of
-    #{error := #{kind := Kind}} ->
-        logger:warning("internetdata unavailable: ~p", [Kind]);
-    _ ->
-        ok
-end
-```
+The request is let through, and the reason is on the lookup's `error` key. Our outage should not become yours, so a network failure, a rate limit or a rejected key all fail open. The middleware logs it, naming the kind and whether the request was let through or refused: a refused key (`unauthorized` or `forbidden`) at error level through `on_error`, and `network`, `server_error` and `rate_limited` as a warning through `on_warn`, each at most once a minute per core. A `bad_request`, which a visitor can cause, is not logged.
 
 Set `fail_closed => true` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
 
@@ -234,7 +237,7 @@ maps:get(is_vpn, Result, false)        % when you only want the flag
 maps:get(is_vpn, Result, undefined)    % when the difference matters
 ```
 
-A `block_condition` naming a member your plan does not serve, `location.city` on the basics included, or `company` where the answer has none, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field => error` to make it an error, which this middleware answers with a `500`.
+A `block_condition` naming a member your plan does not serve, `location.city` on the basics included, or `company` where the answer has none, can never match, so the middleware warns once instead of failing silently. Set `on_missing_field => error` to make it an error, which this middleware answers with a `500` saying only `internal error`, logging the fields through `on_error` at most once a minute.
 
 ## Other Libraries
 
