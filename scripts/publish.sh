@@ -17,9 +17,8 @@
 # ignored and the run fails with "No write key found for user. Be sure to
 # authenticate first with: rebar3 hex user auth".
 #
-# Every release needs the key. Unlike npm, PyPI, RubyGems and crates.io, hex.pm
-# publishes no OIDC/trusted-publishing path, so there is no credential-free
-# option to graduate to once the package exists.
+# Every release needs the key: hex.pm's OIDC publishing (Workload Identity) is
+# not used here, and it cannot make a package's first release.
 
 set -euo pipefail
 
@@ -37,15 +36,20 @@ fi
 
 # The working tree is mounted READ ONLY and copied inside, so _build, the hex
 # cache and root-owned artifacts stay in the container rather than landing in
-# the repo.
+# the repo. Any _build that DID land in the repo is dropped from the copy, as
+# scripts/test.sh does: rebar3 keeps its beams rather than rebuilding, and the
+# suite then passes or fails against code that is no longer there.
+# The key reaches docker by NAME: a value on its command line is visible to ps.
+export HEX_API_KEY="${HEX_API_KEY:-}"
 docker run --rm \
     -v "$PWD:/src:ro" \
     -e HOME=/tmp \
     -e LANG=C.UTF-8 \
-    -e HEX_API_KEY="${HEX_API_KEY:-}" \
+    -e HEX_API_KEY \
     "$OTP_IMAGE" sh -euc "
         cp -R /src /w
         cd /w
+        rm -rf _build
         rebar3 eunit
         rebar3 as publish hex publish --repo hexpm ${publish_args}
     "
