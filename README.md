@@ -107,10 +107,11 @@ internetdata_cowboy:core(#{api_key => os:getenv("INTERNETDATA_API_KEY"), block_c
 
 **Write strings as binaries.** An Erlang string is a list of codepoints, so `"nordvpn"` and an any-of of those numbers are the same term. A bare string is accepted anyway, but binaries have no such ambiguity and are what `json:decode/1` produces.
 
-A rule on residential proxies or hosting also refuses people on iCloud Private Relay, Apple's service for iPhone and Mac users, because their addresses are often seen as both. A condition can't make an exception, since a `false` in it is ignored, so write such a rule in your handler and let `is_relay` through first:
+A rule on residential proxies or hosting also refuses people on iCloud Private Relay, Apple's service for iPhone and Mac users, because their addresses are often seen as both. A condition can't make an exception, since a `false` in it is ignored, so write such a rule in your handler and let `is_relay` through first. `allow_bots` covers only your `block_condition`, so let a verified crawler through there too:
 
 ```erlang
 decide(#{result := #{is_relay := true}}) -> allow;
+decide(#{result := #{user_agent := #{verdict := <<"verified">>}}}) -> allow;
 decide(#{result := #{is_resproxy := true}}) -> ask;
 decide(#{result := #{is_hosting := true}}) -> ask;
 decide(_) -> allow.
