@@ -48,9 +48,15 @@
 %% pass a middleware's findings down the chain.
 -define(REQ_KEY, internetdata).
 
+%% How often the error behind a 500 is logged: it comes with every request.
+-define(LOG_MS, 60000).
 
 %% @doc Build the core, refusing a condition that constrains nothing, and an option
 %% that no request could use: `{error, {bad_option, Name, Value, Message}}'.
+%%
+%% With `on_missing_field' set to `error', a condition the plan cannot answer is a
+%% 500 whose body says only `internal error', and the fields it names are logged
+%% through `on_error' (default `logger:error/1'), at most once a minute.
 %%
 %% A key that names none of this adapter's options or the shared core's does
 %% nothing, so it is warned of once, naming the nearest option, through `on_warn'
@@ -78,9 +84,17 @@ build(Options) ->
             {ok, #{
                 core => Core,
                 on_blocked => maps:get(on_blocked, Options, fun refuse/2),
-                skip => maps:get(skip, Options, fun(_Req) -> false end)
+                skip => maps:get(skip, Options, fun(_Req) -> false end),
+                on_error => maps:get(on_error, Options, fun(Message) -> logger:error(Message) end),
+                missing_log => never_logged()
             }}
     end.
+
+%% Set a minute back, so the first is logged.
+never_logged() ->
+    Ref = atomics:new(1, [{signed, true}]),
+    ok = atomics:put(Ref, 1, erlang:monotonic_time(millisecond) - ?LOG_MS),
+    Ref.
 
 %% A `skip' or an `on_blocked' that cannot be called raised `badfun' or `badarity' in
 %% the request that reached it, so a core built with one failed every request.
@@ -132,25 +146,35 @@ warn_unconfigured(Listener) ->
 lookup(Req) ->
     maps:get(?REQ_KEY, Req, undefined).
 
-classify(#{core := Core, on_blocked := OnBlocked, skip := Skip}, Req, Env) ->
+classify(#{core := Core, on_blocked := OnBlocked, skip := Skip} = Configured, Req, Env) ->
     case Skip(Req) of
         true ->
             {ok, Req, Env};
         false ->
             case internetdata_middleware:evaluate(Core, view(Req)) of
                 %% A condition naming a member the plan does not serve, with
-                %% on_missing_field set to error. A failed LOOKUP never reaches
-                %% here: it rides on the lookup's `error' key and the visitor is
-                %% let through.
+                %% on_missing_field set to error. The message names what the site
+                %% blocks on, so it goes to the log and not to the visitor. A failed
+                %% LOOKUP never reaches here: it rides on the lookup's `error' key.
                 {error, {missing_members, _Missing, Message}} ->
-                    {stop, cowboy_req:reply(500, #{<<"content-type">> => <<"text/plain">>},
-                                            Message, Req)};
+                    report_missing(Configured, Message),
+                    {stop, cowboy_req:reply(500, #{<<"content-type">> => <<"application/json">>},
+                                            <<"{\"error\":\"internal error\"}">>, Req)};
                 {ok, #{blocked := true} = Found} ->
                     {stop, OnBlocked(Req#{?REQ_KEY => Found}, Found)};
                 {ok, Found} ->
                     {ok, Req#{?REQ_KEY => Found}, Env}
             end
     end.
+
+%% Of everyone failing at once, one process wins the minute and logs.
+report_missing(#{on_error := OnError, missing_log := Logged}, Message) ->
+    Now = erlang:monotonic_time(millisecond),
+    Last = atomics:get(Logged, 1),
+    _ = Now - Last >= ?LOG_MS andalso atomics:compare_exchange(Logged, 1, Last, Now) =:= ok
+        andalso OnError(<<Message/binary, " Each such request is answered 500 (logged at most once a "
+                          "minute).">>),
+    ok.
 
 %% Cowboy has NO trusted-proxy setting, so `peer' is the socket peer and nothing
 %% else. Behind a proxy that is the proxy's own address, which is why the README

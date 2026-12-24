@@ -17,6 +17,8 @@
 %% the stub API are handlers, so one callback serves both and the route's own
 %% state says which.
 -export([init/2]).
+%% The logger handler callback of the test of the default `on_error'.
+-export([log/2]).
 
 -define(PUBLIC_IP, <<"45.83.91.1">>).
 -define(GOOGLEBOT, <<"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)">>).
@@ -660,6 +662,53 @@ an_unconfigured_middleware_lets_the_request_through_test_() ->
         ?assertEqual(false, maps:get(<<"attached">>, Body)),
         stop(App)
     end}.
+
+%%% ------------------------------------------------- a field the plan does not serve
+
+%% The message names what the site blocks on, which is the developer's to read and
+%% not the visitor's, and comes with every request, so it is logged once a minute.
+a_condition_the_plan_cannot_answer_is_a_500_that_names_nothing_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{}),
+        Errors = collector(),
+        App = app(#{base_url => base_url(Api), api_key => <<"k">>,
+                    ip_selector => fun(_) -> ?PUBLIC_IP end, block_condition => #{is_hosting => true},
+                    on_missing_field => error, on_error => sink(Errors)}),
+
+        [?assertEqual({500, <<"{\"error\":\"internal error\"}">>}, raw(App, "/", [])) || _ <- [1, 2, 3]],
+
+        ?assertMatch([_], seen(Errors)),
+        ?assertNotEqual(nomatch, binary:match(hd(seen(Errors)), <<"is_hosting">>)),
+        stop(App),
+        stop(Api)
+    end}.
+
+that_500_is_logged_to_the_logger_when_no_on_error_is_given_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{}),
+        App = app(#{base_url => base_url(Api), api_key => <<"k">>,
+                    ip_selector => fun(_) -> ?PUBLIC_IP end, block_condition => #{is_hosting => true},
+                    on_missing_field => error}),
+        Handler = internetdata_cowboy_missing_log,
+        ok = logger:add_handler(Handler, ?MODULE, #{level => error, config => #{to => self()}}),
+        try
+            ?assertMatch({500, _}, raw(App, "/", [])),
+            receive
+                {logged, Line} -> ?assertNotEqual(nomatch, binary:match(Line, <<"is_hosting">>))
+            after 2000 ->
+                ?assert(false)
+            end
+        after
+            logger:remove_handler(Handler)
+        end,
+        stop(App),
+        stop(Api)
+    end}.
+
+log(#{msg := {string, Text}}, #{config := #{to := Pid}}) ->
+    Pid ! {logged, iolist_to_binary(Text)};
+log(_Event, _Config) ->
+    ok.
 
 %%% ------------------------------------------------------------------- the app
 
