@@ -172,7 +172,7 @@ a_condition_on_is_place_or_place_category_refuses_a_place_and_lets_anyone_else_t
         Served = [Place, Place#{<<"latitude">> => null, <<"longitude">> => null}],
         [begin
              Options = fun(Api, Warned) ->
-                 #{base_url => base_url(Api), ip_selector => fun(_) -> ?PUBLIC_IP end,
+                 #{base_url => base_url(Api), api_key => <<"k">>, ip_selector => fun(_) -> ?PUBLIC_IP end,
                    block_condition => Condition, on_warn => fun(Message) -> Warned ! {warned, Message} end}
              end,
              [begin
@@ -380,7 +380,8 @@ corpus_private_client_addresses_warn_once_however_many_there_are_test_() ->
           <<"zoned">> := #{<<"ip">> := Zoned, <<"names">> := Named}} = corpus(<<"bogonWarning">>),
         Api = api(#{}),
         Warnings = collector(),
-        Options = #{base_url => base_url(Api), ip_selector => internetdata_selectors:header(<<"x-real-ip">>),
+        Options = #{base_url => base_url(Api), api_key => <<"k">>,
+                    ip_selector => internetdata_selectors:header(<<"x-real-ip">>),
                     block_condition => #{is_hosting => true}, on_warn => sink(Warnings)},
         App = app(Options),
         Ask = fun(Server, Ip) -> lines_get(Server, [<<"x-real-ip: ">>, Ip, <<"\r\n">>]) end,
@@ -418,7 +419,7 @@ the_readme_setup_builds_with_the_variable_set_or_unset_test() ->
     try
         os:putenv("INTERNETDATA_API_KEY", "sekrit"),
         {ok, #{core := Keyed}} = internetdata_cowboy:core(#{api_key => os:getenv("INTERNETDATA_API_KEY")}),
-        ?assertEqual(<<"sekrit">>, maps:get(api_key, maps:get(client, Keyed))),
+        ?assertEqual(<<"sekrit">>, (maps:get(api_key, maps:get(client, Keyed)))()),
         internetdata_middleware:close(Keyed),
 
         os:unsetenv("INTERNETDATA_API_KEY"),
@@ -725,9 +726,97 @@ log(#{msg := {string, Text}}, #{config := #{to := Pid}}) ->
 log(_Event, _Config) ->
     ok.
 
+%%% ------------------------------------------------- a failed lookup and a missing key
+
+corpus_a_failed_lookup_is_told_by_its_kind_test_() ->
+    #{<<"cases">> := Cases, <<"condition">> := Condition, <<"expect">> := Expect} = corpus(<<"failedLookups">>),
+    {setup, fun start_apps/0, fun stop_apps/1,
+     [{lists:flatten(io_lib:format("~s, ~s", [Name, Side])),
+       fun() -> assert_failed(Case, Condition, Side, maps:get(Side, Expect)) end}
+      || #{<<"name">> := Name} = Case <- Cases, Side <- [<<"failOpen">>, <<"failClosed">>]]}.
+
+assert_failed(#{<<"status">> := Status, <<"headers">> := Headers, <<"body">> := Body, <<"log">> := Log},
+              Condition, Side, #{<<"passes">> := Passes}) ->
+    Api = refusing_api(Status, Headers, Body),
+    Errors = collector(),
+    Warnings = collector(),
+    App = app(#{base_url => base_url(Api), api_key => <<"k">>, retries => 0,
+                ip_selector => fun(_) -> ?PUBLIC_IP end, block_condition => Condition,
+                fail_closed => Side =:= <<"failClosed">>, on_error => sink(Errors),
+                on_warn => sink(Warnings)}),
+
+    [begin
+         {Got, Seen} = get(App, "/", []),
+         case Passes of
+             true -> ?assertMatch({200, #{<<"country">> := null}}, {Got, Seen});
+             false -> ?assertEqual(403, Got)
+         end
+     end || _ <- [1, 2, 3, 4, 5]],
+
+    case Log of
+        null ->
+            ?assertEqual({[], []}, {seen(Errors), seen(Warnings)});
+        #{<<"level">> := Level, <<"names">> := Kind} ->
+            {Told, Silent} = case Level of
+                <<"error">> -> {Errors, Warnings};
+                <<"warn">> -> {Warnings, Errors}
+            end,
+            ?assertMatch([_], seen(Told)),
+            ?assertEqual([], seen(Silent)),
+            ?assertNotEqual(nomatch, binary:match(hd(seen(Told)), Kind))
+    end,
+    stop(App),
+    stop(Api).
+
+corpus_a_core_built_with_no_key_warns_once_test_() ->
+    #{<<"keys">> := Keys, <<"warnings">> := Want, <<"names">> := Names} = corpus(<<"noKey">>),
+    [{lists:flatten(io_lib:format("~0p", [Options])), fun() ->
+        Warnings = collector(),
+        {ok, #{core := Core}} = internetdata_cowboy:core(Options#{on_warn => sink(Warnings)}),
+        ?assertEqual(Want, length(seen(Warnings))),
+        ?assertNotEqual(nomatch, binary:match(hd(seen(Warnings)), Names)),
+        internetdata_middleware:close(Core)
+     end} || Options <- [#{} | [#{api_key => Key} || Key <- Keys]]].
+
+%%% ------------------------------------------------- an agent longer than the API reads
+
+%% The agent travels in the lookup's URL, which the stub API, like a real server,
+%% refuses past a length.
+corpus_a_long_agent_is_cut_and_still_refused_test_() ->
+    #{<<"ip">> := Ip, <<"condition">> := Condition, <<"agents">> := Agents,
+      <<"expect">> := #{<<"requests">> := Requests}} = corpus(<<"longAgent">>),
+    {setup, fun start_apps/0, fun stop_apps/1,
+     [{lists:flatten(io_lib:format("~b bytes", [SentBytes])), fun() ->
+        Agent = iolist_to_binary([Prefix, lists:duplicate(Times, Repeat)]),
+        Api = verdict_api(),
+        App = app(#{base_url => base_url(Api), api_key => <<"k">>, retries => 0, allow_bots => true,
+                    ip_selector => fun(_) -> Ip end, block_condition => Condition},
+                  #{max_header_value_length => 16384}),
+
+        ?assertEqual(403, raw_get(App, Agent)),
+        Sent = [A || {agent, A} <- seen(asked_by(Api))],
+        ?assertEqual(Requests, length(Sent)),
+        ?assertEqual([binary:part(Agent, 0, SentBytes)], Sent),
+        stop(App),
+        stop(Api)
+      end} || #{<<"prefix">> := Prefix, <<"repeat">> := Repeat, <<"times">> := Times,
+                <<"sentBytes">> := SentBytes} <- Agents]}.
+
+%% A header of UTF-8 bytes goes out as they are, which `httpc' does not do for a
+%% binary.
+raw_get({_Name, Port}, Agent) ->
+    {ok, Socket} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
+    ok = gen_tcp:send(Socket, [<<"GET / HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\nuser-agent: ">>,
+                               Agent, <<"\r\n\r\n">>]),
+    <<"HTTP/1.1 ", Code:3/binary, _/binary>> = read_all(Socket, <<>>),
+    binary_to_integer(Code).
+
 %%% ------------------------------------------------------------------- the app
 
 %% A handler that reports back what the middleware attached.
+init(Req, {refusing, Status, Headers, Body} = State) ->
+    All = Headers#{<<"content-type">> => <<"application/json">>},
+    {ok, cowboy_req:reply(Status, All, json:encode(Body), Req), State};
 init(Req, {Kind, Asked} = State) when Kind =:= verdicts; Kind =:= verified_any ->
     Address = iolist_to_binary(lists:join($/, cowboy_req:path_info(Req))),
     Agent = proplists:get_value(<<"user_agent">>, cowboy_req:parse_qs(Req), none),
@@ -783,15 +872,21 @@ null_for_undefined(undefined) -> null;
 null_for_undefined(Value) -> Value.
 
 app(Options) ->
+    app(Options, #{}).
+
+app(Options, Protocol) ->
     {ok, Core} = internetdata_cowboy:core(Options),
-    listen(#{dispatch => dispatch(), internetdata => Core}).
+    listen(#{dispatch => dispatch(), internetdata => Core}, Protocol).
 
 dispatch() ->
     cowboy_router:compile([{'_', [{"/[...]", ?MODULE, []}]}]).
 
 listen(Env) ->
+    listen(Env, #{}).
+
+listen(Env, Protocol) ->
     Name = {app, make_ref()},
-    {ok, _} = cowboy:start_clear(Name, [{port, 0}], #{
+    {ok, _} = cowboy:start_clear(Name, [{port, 0}], Protocol#{
         env => Env,
         middlewares => [cowboy_router, internetdata_cowboy, cowboy_handler]
     }),
@@ -867,6 +962,13 @@ verdict_api(Kind) ->
     Dispatch = cowboy_router:compile([{'_', [{"/[...]", ?MODULE, {Kind, Asked}}]}]),
     {ok, _} = cowboy:start_clear(Name, [{port, 0}], #{env => #{dispatch => Dispatch}}),
     {Name, ranch:get_port(Name), Asked}.
+
+%% A stand-in API that answers every lookup with one refusal.
+refusing_api(Status, Headers, Body) ->
+    Name = {api, make_ref()},
+    Dispatch = cowboy_router:compile([{'_', [{"/[...]", ?MODULE, {refusing, Status, Headers, Body}}]}]),
+    {ok, _} = cowboy:start_clear(Name, [{port, 0}], #{env => #{dispatch => Dispatch}}),
+    {Name, ranch:get_port(Name), collector()}.
 
 asked_by({_Name, _Port, Collector}) ->
     Collector.
