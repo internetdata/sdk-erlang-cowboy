@@ -149,6 +149,21 @@ end
 
 Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A lookup whose crawler's agent was not sent, past those four or because the cut to the 1,024 bytes the API reads took the crawler's name, carries `agent_withheld => true`: its answer has no `user_agent`, as on a plan that serves none, so check it before you judge a missing verdict yourself. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs a paid plan that includes it: a key on any other plan is never answered one, so when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
 
+A rule on the verdict can't match a request whose agent was withheld, so a forged crawler that sends four made-up crawler agents first, or pads its agent so the name falls past the cut, gets past it. If that matters to you, refuse those in your handler, keeping the addresses a bot's operator vouches for:
+
+```erlang
+unproven(#{agent_withheld := true, result := #{bot := #{verified := true}}}) -> false;
+unproven(#{agent_withheld := true}) -> true;
+unproven(_) -> false.
+
+init(Req, State) ->
+    Status = case unproven(internetdata_cowboy:lookup(Req)) of
+        true -> 403;
+        false -> 200
+    end,
+    {ok, cowboy_req:reply(Status, Req), State}.
+```
+
 ## Where the client address comes from
 
 This is the setting that decides whether any of the above works, and it is the one thing only you can get right.
