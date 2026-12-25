@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.12 - 2026-12-25
+
+### Features
+
+- Require internetdata 2.9.0: the lookup says when a crawler's agent was withheld, and the API key stays out of errors ([`debe8d3`](https://github.com/internetdata/sdk-erlang-cowboy/commit/debe8d3ef9060398c043a5c5c40363a745600f11))
+
 ## 2.0.11 - 2026-12-24
 
 ### Features
