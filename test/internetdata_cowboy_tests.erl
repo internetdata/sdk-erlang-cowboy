@@ -619,9 +619,10 @@ a_spent_quota_fails_open_with_nothing_attached_and_is_logged_test_() ->
 
 %% A visitor inventing an agent a request spends at most four lookups, through the
 %% adapter: from a PUBLIC peer with five crawler agents and a stub answering
-%% `verified' to any agent, four reach the API, the fifth arrives bare and is
-%% refused, a known one is sent again, and another address has its own four. The
-%% client is built without a cache, or a known agent would never reach the stub.
+%% `verified' to any agent, four reach the API, the fifth arrives bare, is
+%% refused and says its agent was withheld, a known one is sent again, and another
+%% address has its own four. The client is built without a cache, or a known agent
+%% would never reach the stub.
 allow_bots_sends_at_most_four_crawler_agents_an_address_test_() ->
     {setup, fun start_apps/0, fun stop_apps/1, fun() ->
         Api = verdict_api(verified_any),
@@ -630,7 +631,7 @@ allow_bots_sends_at_most_four_crawler_agents_an_address_test_() ->
                                          retries => 0}),
             allow_bots => true,
             block_condition => #{is_vpn => true},
-            on_blocked => fun(Req, _Found) -> Req#{refused => true} end,
+            on_blocked => fun(Req, Found) -> Req#{refused => true, found => Found} end,
             on_warn => fun(_) -> ok end
         }),
         Agent = fun(N) ->
@@ -644,7 +645,7 @@ allow_bots_sends_at_most_four_crawler_agents_an_address_test_() ->
         Second = {66, 249, 66, 2},
 
         [?assertMatch({ok, _, _}, Run(First, N)) || N <- [1, 2, 3, 4]],
-        ?assertMatch({stop, #{refused := true}}, Run(First, 5)),
+        ?assertMatch({stop, #{refused := true, found := #{agent_withheld := true}}}, Run(First, 5)),
         ?assertMatch({ok, _, _}, Run(First, 1)),
         ?assertMatch({ok, _, _}, Run(Second, 5)),
         ?assertEqual([Agent(1), Agent(2), Agent(3), Agent(4), none, Agent(1), Agent(5)],
