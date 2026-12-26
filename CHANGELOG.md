@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.13 - 2026-12-26
+
+### Features
+
+- Require internetdata 2.10.0: a wrong base URL is logged, logins stay private ([`a780307`](https://github.com/internetdata/sdk-erlang-cowboy/commit/a780307f899db61f992351dc5d3a6f4ed87f4bfe))
+
+### Fixes
+
+- Refuse options that are no map without printing them ([`bda0c7c`](https://github.com/internetdata/sdk-erlang-cowboy/commit/bda0c7ce582178dc1408036e3b904b65887f1574))
+- Keep a listener working across hot code upgrades ([`7bb9d6c`](https://github.com/internetdata/sdk-erlang-cowboy/commit/7bb9d6c965552404518686180af606836f016d75))
+
 ## 2.0.12 - 2026-12-25
 
 ### Features
