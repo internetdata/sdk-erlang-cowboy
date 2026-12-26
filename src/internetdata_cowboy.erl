@@ -98,6 +98,9 @@ never_logged() ->
 
 %% A `skip' or an `on_blocked' that cannot be called raised `badfun' or `badarity' in
 %% the request that reached it, so a core built with one failed every request.
+uncallable(Options) when not is_map(Options) ->
+    %% The shared core refuses it, without printing it: a proplist holds the API key.
+    none;
 uncallable(Options) ->
     Wanted = [{skip, 1, <<"skip must be a fun of one argument, the request">>},
               {on_blocked, 2, <<"on_blocked must be a fun of two arguments, the request and what was found">>}],
