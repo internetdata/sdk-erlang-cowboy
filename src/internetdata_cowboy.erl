@@ -28,6 +28,9 @@
 -behaviour(cowboy_middleware).
 
 -export([core/1, execute/2, lookup/1]).
+%% The default `on_blocked' and `skip', exported so a core holds them by name and keeps
+%% working when a newer version of this module is loaded.
+-export([refuse/2, skip_none/1]).
 
 -export_type([options/0]).
 
@@ -83,9 +86,9 @@ build(Options) ->
         {ok, Core} ->
             {ok, #{
                 core => Core,
-                on_blocked => maps:get(on_blocked, Options, fun refuse/2),
-                skip => maps:get(skip, Options, fun(_Req) -> false end),
-                on_error => maps:get(on_error, Options, fun(Message) -> logger:error(Message) end),
+                on_blocked => maps:get(on_blocked, Options, fun ?MODULE:refuse/2),
+                skip => maps:get(skip, Options, fun ?MODULE:skip_none/1),
+                on_error => maps:get(on_error, Options, fun logger:error/1),
                 missing_log => never_logged()
             }}
     end.
@@ -206,8 +209,15 @@ view(Req) ->
         end
     }.
 
+%% @private
+-spec refuse(cowboy_req:req(), internetdata_middleware:lookup()) -> cowboy_req:req().
 refuse(Req, _Found) ->
     cowboy_req:reply(
         403, #{<<"content-type">> => <<"application/json">>},
         <<"{\"error\":\"access denied\"}">>, Req
     ).
+
+%% @private
+-spec skip_none(cowboy_req:req()) -> boolean().
+skip_none(_Req) ->
+    false.
