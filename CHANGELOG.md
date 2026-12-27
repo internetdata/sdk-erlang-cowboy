@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.14 - 2026-12-27
+
+### Fixes
+
+- Require internetdata 2.10.1: four more crawlers, and a port past 65535 is refused ([`77e362f`](https://github.com/internetdata/sdk-erlang-cowboy/commit/77e362f16ba6133c698f87929cb4e4890b2290fc))
+
 ## 2.0.13 - 2026-12-26
 
 ### Features
