@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.15 - 2026-12-28
+
+### Features
+
+- Require internetdata 2.11.0: the proxy match, five more crawlers, and fixes ([`7f46306`](https://github.com/internetdata/sdk-erlang-cowboy/commit/7f46306547e6bf463ffd8068a8cfbdccbab3bf19))
+
 ## 2.0.14 - 2026-12-27
 
 ### Fixes
