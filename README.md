@@ -112,6 +112,7 @@ A rule on residential proxies or hosting also refuses people on iCloud Private R
 ```erlang
 decide(#{result := #{is_relay := true}}) -> allow;
 decide(#{result := #{user_agent := #{verdict := <<"verified">>}}}) -> allow;
+decide(#{agent_withheld := true, result := #{bot := #{verified := true}}}) -> allow;
 decide(#{result := #{is_resproxy := true}}) -> ask;
 decide(#{result := #{is_hosting := true}}) -> ask;
 decide(_) -> allow.
@@ -149,11 +150,10 @@ end
 
 Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. A lookup whose crawler's agent was not sent, past those four or because the cut to the 1,024 bytes the API reads took the crawler's name, carries `agent_withheld => true`: its answer has no `user_agent`, as on a plan that serves none, so check it before you judge a missing verdict yourself. A condition can name the verdict, such as `#{user_agent => #{verdict => <<"spoofed">>}}` to refuse a crawler that is not what it claims; it can match only with `allow_bots` on. The verdict needs a paid plan that includes it: a key on any other plan is never answered one, so when an agent was sent and the answer carries no `user_agent`, nothing is let through and the middleware warns once, as `on_missing_field` says. Off by default, so the cache holds one answer per address rather than one per agent.
 
-A rule on the verdict can't match a request whose agent was withheld, so a forged crawler that sends four made-up crawler agents first, or pads its agent so the name falls past the cut, gets past it. If that matters to you, refuse those in your handler, keeping the addresses a bot's operator vouches for:
+A rule on the verdict can't match a request whose agent was withheld, so a forged crawler that sends four made-up crawler agents first, or pads its agent so the name falls past the cut, gets past it. If that matters to you, refuse those in your handler wherever the answer has a `bot` to check them by, keeping the addresses a bot's operator vouches for:
 
 ```erlang
-unproven(#{agent_withheld := true, result := #{bot := #{verified := true}}}) -> false;
-unproven(#{agent_withheld := true}) -> true;
+unproven(#{agent_withheld := true, result := #{bot := Bot}}) -> not maps:get(verified, Bot, false);
 unproven(_) -> false.
 
 init(Req, State) ->
@@ -163,6 +163,8 @@ init(Req, State) ->
     end,
     {ok, cowboy_req:reply(Status, Req), State}.
 ```
+
+On a plan whose answers carry no `bot`, nothing can check such a request, so the sample lets it through, forged or not: refusing it would refuse the real crawler too. A failed lookup is let through here as well, unless you set `fail_closed`.
 
 ## Where the client address comes from
 
