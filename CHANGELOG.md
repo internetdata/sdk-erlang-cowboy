@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.16 - 2026-12-29
+
+### Fixes
+
+- Require internetdata 2.11.1: an address with its port is read, and fixes ([`04d9131`](https://github.com/internetdata/sdk-erlang-cowboy/commit/04d9131a981d5d5aa84ba309518b7be31562367f))
+
 ## 2.0.15 - 2026-12-28
 
 ### Features
