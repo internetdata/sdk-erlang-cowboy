@@ -333,6 +333,23 @@ depth_counts_trusted_hops_from_the_right_test_() ->
         stop(Api)
     end}.
 
+%% Some proxies write the visitor's address with its port, which is no address: its lookup failed
+%% and the request got past the condition.
+an_address_forwarded_with_its_port_is_looked_up_without_it_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{<<"is_vpn">> => true}),
+        App = app(#{base_url => base_url(Api), ip_selector => internetdata_selectors:xff(0),
+                    block_condition => #{is_vpn => true}}),
+
+        {Status, _} = get(App, "/", [{"X-Forwarded-For", "45.83.91.1:51234, 70.41.3.18:443"}]),
+        {Six, _} = get(App, "/", [{"X-Forwarded-For", "[2001:4860:4860::8888]:443"}]),
+
+        ?assertEqual({403, 403}, {Status, Six}),
+        ?assertEqual([?PUBLIC_IP, <<"2001:4860:4860::8888">>], asked(Api)),
+        stop(App),
+        stop(Api)
+    end}.
+
 %% A repeated header is one list (RFC 9110 section 5.3): a visitor's own `X-Forwarded-For' line stands in
 %% front of the proxy's, and the depth-1 selector must count the proxy's hop, never the visitor's.
 %% Cowboy joins a repeated header with `, ' (measured on 2.21.0), which `cowboy_req:header/3' hands the
