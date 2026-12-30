@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.17 - 2026-12-30
+
+### Fixes
+
+- Require internetdata 2.11.2: a base URL with an @ past its host is refused ([`e3d32f8`](https://github.com/internetdata/sdk-erlang-cowboy/commit/e3d32f87535cb1c15a55c1b451c216d8473a0468))
+
 ## 2.0.16 - 2026-12-29
 
 ### Fixes
