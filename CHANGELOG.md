@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.18 - 2027-01-02
+
+### Fixes
+
+- Require internetdata 2.12.0: a download is checked against its SHA-256, an empty API key is said once, and a blocking rule ignores what names nothing ([`186786d`](https://github.com/internetdata/sdk-erlang-cowboy/commit/186786d545e02ffb84d2d19bade470440cd10560))
+
 ## 2.0.17 - 2026-12-30
 
 ### Fixes
