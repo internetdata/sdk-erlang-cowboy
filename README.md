@@ -24,12 +24,17 @@ In a release, also name both in your `.app.src`, or the release boots without th
 
 Requires OTP 27 or newer, and Cowboy 2.21 or newer.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). With no key at all, the core warns once when it is built and looks addresses up on the small quota your server's own address has, with the basic fields alone. A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy) and pass it in as `api_key`. A free key answers the basics on its organization's quota: the Tor, relay and anycast flags, the hostname, `location` to the country and `asn` without its `type`. Past the quota, each lookup fails with `quota_exceeded` until the quota resets, and the request is let through unless you set `fail_closed` ([below](#a-spent-quota)). A key option that is given but empty or unset warns once when the core is built: no key is sent, and the answers hold the basic fields alone. A paid plan answers more, the company and its abuse contact, the VPN and proxy flags, hosting, CDN, bots, the services and the city among them, at the volume you need ([pricing](https://internetdata.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-erlang-cowboy)).
 
 Build the core once, at startup, and name this module in the chain:
 
 ```erlang
-{ok, Core} = internetdata_cowboy:core(#{api_key => os:getenv("INTERNETDATA_API_KEY")}),
+%% Stop at startup when the key never reached this deploy.
+ApiKey = case string:trim(os:getenv("INTERNETDATA_API_KEY", "")) of
+    "" -> error("INTERNETDATA_API_KEY is not set: set it to your InternetData API key");
+    Value -> Value
+end,
+{ok, Core} = internetdata_cowboy:core(#{api_key => ApiKey}),
 Dispatch = cowboy_router:compile([{'_', [{"/", my_handler, []}]}]),
 {ok, _} = cowboy:start_clear(http, [{port, 8080}], #{
     env => #{dispatch => Dispatch, internetdata => Core},
@@ -62,7 +67,7 @@ Set a `block_condition` and a matching request is answered with `403` and never 
 
 ```erlang
 internetdata_cowboy:core(#{
-    api_key => os:getenv("INTERNETDATA_API_KEY"),
+    api_key => ApiKey,  % read and checked as above
     block_condition => #{location => #{country => [<<"CU">>, <<"IR">>, <<"KP">>]}}
 }).
 ```
@@ -96,13 +101,13 @@ A condition is written in the shape of a result, keyed by the same names the API
 #{dcproxy => #{hits => #{gte => 5}}}
 ```
 
-Values are matched by equality, strings without regard to case. A list means any-of. Against a member the answer holds as a list (`web`'s rows, `pubproxy.protocols`), a value matches when any one element does, and a map must match one element whole: `#{web => #{port => 443}}`. A map of `gte`/`gt`/`lte`/`lt` bounds a number and combines into a range; every bound you give must hold. Members set to `false`, `null` or `undefined` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, and is refused when the core is built rather than silently blocking all your traffic.
+Values are matched by equality, strings without regard to case. A list means any-of. Against a member the answer holds as a list (`web`'s rows, `pubproxy.protocols`), a value matches when any one element does, and a map must match one element whole: `#{web => #{port => 443}}`. A map of `gte`/`gt`/`lte`/`lt` bounds a number and combines into a range; every bound you give must hold. Members set to `false`, `null` or `undefined` are ignored, so a condition states the signals you act on, and so is a `false`, a `null` or an empty map in a list of alternatives. One that constrains nothing would match every request, and is refused when the core is built rather than silently blocking all your traffic. An empty list of conditions is refused too. A `block_condition` that is left out or `null` blocks nothing.
 
 Atom and binary keys both work, so a condition can come straight out of `json:decode/1` on your app's config file:
 
 ```erlang
 {ok, Raw} = file:read_file("policy.json"),
-internetdata_cowboy:core(#{api_key => os:getenv("INTERNETDATA_API_KEY"), block_condition => json:decode(Raw)}).
+internetdata_cowboy:core(#{api_key => ApiKey, block_condition => json:decode(Raw)}).
 ```
 
 **Write strings as binaries.** An Erlang string is a list of codepoints, so `"nordvpn"` and an any-of of those numbers are the same term. A bare string is accepted anyway, but binaries have no such ambiguity and are what `json:decode/1` produces.
@@ -218,7 +223,7 @@ Set `fail_closed => true` to block instead. Private addresses are answered local
 
 ### A spent quota
 
-A key past its organization's quota, or an address using no key past its own, is refused with a 429, which is a failed lookup here like any other: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`. It lasts until the quota resets, so it is never retried, and `fail_closed => true` refuses it. The middleware logs it at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), at most once a minute per core, so a site that fails open still hears of it. An answer whose `cap_reached` is true (none is today) is the same failed lookup, its `result` holding the answer, and is logged the same way.
+A key past its organization's quota is refused with a 429, which is a failed lookup here like any other: the request is let through with nothing attached but the lookup's `error`, `kind` `quota_exceeded`. It lasts until the quota resets, so it is never retried, and `fail_closed => true` refuses it. The middleware logs it at error level, naming `quota_exceeded`, through `on_error` (default `logger:error/1`), at most once a minute per core, so a site that fails open still hears of it. An answer whose `cap_reached` is true (none is today) is the same failed lookup, its `result` holding the answer, and is logged the same way.
 
 ```erlang
 case internetdata_cowboy:lookup(Req) of
