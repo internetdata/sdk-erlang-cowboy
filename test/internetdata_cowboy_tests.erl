@@ -425,12 +425,41 @@ corpus_private_client_addresses_warn_once_however_many_there_are_test_() ->
         stop(Api)
     end}.
 
+%% A condition a config file left `null', or none at all, refuses nobody; an empty list is refused.
+an_unset_block_condition_lets_a_vpn_through_test_() ->
+    {setup, fun start_apps/0, fun stop_apps/1, fun() ->
+        Api = api(#{<<"is_vpn">> => true}),
+        Options = #{base_url => base_url(Api), ip_selector => fun(_) -> ?PUBLIC_IP end},
+        [begin
+             App = app(Given),
+             {Status, Body} = get(App, "/", []),
+             ?assertEqual({200, true}, {Status, maps:get(<<"is_vpn">>, Body)}),
+             stop(App)
+         end || Given <- [Options, Options#{block_condition => null},
+                          Options#{block_condition => undefined}]],
+        stop(Api)
+    end}.
+
+an_empty_list_of_conditions_is_refused_when_the_core_is_built_test() ->
+    ?assertMatch({error, {constrains_nothing, [], _}},
+                 internetdata_cowboy:core(#{block_condition => []})).
+
+%% The core builds its own client, and still warns once, through `on_warn'.
+a_key_given_empty_warns_once_and_is_not_sent_test_() ->
+    [{lists:flatten(io_lib:format("~0p", [Key])), fun() ->
+        Warnings = collector(),
+        {ok, #{core := Core}} = internetdata_cowboy:core(#{api_key => Key, on_warn => sink(Warnings)}),
+        ?assertEqual(undefined, maps:get(api_key, maps:get(client, Core))),
+        ?assertMatch([_], seen(Warnings)),
+        internetdata_middleware:close(Core)
+     end} || Key <- [undefined, false, nil, <<>>, "  "]].
+
 a_condition_that_constrains_nothing_is_refused_when_the_core_is_built_test() ->
     ?assertMatch({error, {constrains_nothing, _, _}},
                  internetdata_cowboy:core(#{block_condition => #{is_vpn => false}})).
 
-%% Built as the README builds it. `os:getenv/1' answers `false' for an unset
-%% variable, which the core runs with no key, saying so once.
+%% `os:getenv/1' answers `false' for an unset variable, which the core runs with
+%% no key, saying so once.
 the_readme_setup_builds_with_the_variable_set_or_unset_test() ->
     Previous = os:getenv("INTERNETDATA_API_KEY"),
     try
